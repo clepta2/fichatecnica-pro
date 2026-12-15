@@ -2,12 +2,12 @@
 
 > **A maior e mais precisa API de fichas técnicas, comparativos de hardware e fotos de alta resolução de dispositivos móveis do Brasil (7.700+ modelos e 119 marcas).**
 
-[![Status](https://img.shields.io/badge/Status-Cloudflare%20Edge%20API-success.svg)](#)
-[![Modelos](https://img.shields.io/badge/Modelos-7.707%2B%20Aparelhos-blue.svg)](#)
-[![Marcas](https://img.shields.io/badge/Marcas-119%20Fabricantes-indigo.svg)](#)
-[![Latency](https://img.shields.io/badge/Latência-<50ms-cyan.svg)](#)
-[![Auth](https://img.shields.io/badge/Auth-RFC%206750%20Bearer-orange.svg)](#)
-[![License](https://img.shields.io/badge/License-MIT%20SDK-purple.svg)](LICENSE)
+[![JavaScript](https://img.shields.io/badge/JavaScript-ES%20Modules-yellow.svg)](#)
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-orange.svg)](#)
+[![License: MIT](https://img.shields.io/badge/License-MIT-purple.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](#)
+
+> Leitura pública sem chave obrigatória, com limite por IP/cache e escrita bloqueada. Sem badge de CI: este repo não tem workflow.
 
 ---
 
@@ -26,8 +26,6 @@ Desenvolvido para abastecer **e-commerces, sistemas ERP, plataformas de compra e
 > 
 > A base bruta de dados consolidada (com mais de 9 MB de especificações estruturadas) e o pipeline de imagens de alta resolução ficam salvos em nós de borda da Cloudflare e são acessados mediante requisições autenticadas.
 > 
-> **Para obter uma Chave de API de Produção (`ft_live_...`) ou cotas de requisições por crédito, adquira seu acesso no Marketplace oficial:**
-> 👉 **[Acessar Ponte API Marketplace](https://ponte.ozpro.com.br)**
 
 ---
 
@@ -47,7 +45,7 @@ npm install fichatecnica-pro
 import FichaTecnicaPro from 'fichatecnica-pro';
 
 const ft = new FichaTecnicaPro({
-  apiKey: 'ft_live_SEU_TOKEN_AQUI' // Obtenha no Ponte API Marketplace
+  apiKey: 'ft_live_SEU_TOKEN_AQUI' // Obtenha no 
 });
 
 // 1. Busca avançada no catálogo
@@ -100,7 +98,7 @@ x-api-key: ft_live_SEU_TOKEN_AQUI
 ## 📡 Documentação Completa dos Endpoints
 
 Base URL Oficial de Borda (Cloudflare Anycast):  
-`https://ponte.ozpro.com.br`
+`https://`
 
 ### 1. `GET /api/fichas/busca`
 Busca inteligentes de modelos por texto livre, fabricante ou filtros técnicos.
@@ -277,7 +275,7 @@ print_r($dados);
 
 ---
 
-## 📊 Matriz de Tarifas no Ponte API Marketplace
+## 📊 Matriz de Tarifas no 
 
 | Modalidade | Preço Base | Vantagem Principal |
 | :--- | :--- | :--- |
@@ -287,7 +285,7 @@ print_r($dados);
 | **Plano Enterprise** | Sob consulta | Consultas ilimitadas, rate-limit dedicado e suporte SLA prioritário. |
 
 Contrate em segundos via PIX dinâmico com ativação imediata no painel:  
-👉 **[https://ponte.ozpro.com.br](https://ponte.ozpro.com.br)**
+👉 **[https://](https://)**
 
 ---
 
