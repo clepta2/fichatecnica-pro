@@ -13,7 +13,11 @@
 
 ## ⚡ O que é o FichaTecnica Pro?
 
-O **FichaTecnica Pro** é uma solução de infraestrutura em nuvem desenvolvida pela OZPro Enterprise que transforma uma gigantesca base estruturada de especificações técnicas de smartphones em uma **API REST ultrarrápida de borda (Cloudflare Edge + R2 + KV + PostgreSQL Supabase)**.
+O **FichaTecnica Pro** é uma solução desenvolvida pela OZPro que transforma uma base estruturada de especificações técnicas de smartphones em uma **API REST de borda na Cloudflare (Workers + R2 + KV)**.
+
+**Linguagem:** SDK em JavaScript (Node.js/navegador), com tipos TypeScript em `types/`; API em Cloudflare Worker.
+
+> **Estado atual (honesto):** o catálogo já foi publicado em **Cloudflare KV**, mas o **Worker ainda não lê do KV** — essa integração está pendente. Não assuma, portanto, que as respostas atuais já vêm do catálogo KV; este README documenta o SDK e os endpoints sem prometer essa leitura até ela estar publicada e testada.
 
 Desenvolvido para abastecer **e-commerces, sistemas ERP, plataformas de compra e venda de aparelhos usados, assistências técnicas e comparadores de tecnologia**, o serviço elimina a necessidade de você manter ou atualizar tabelas gigantescas no seu banco de dados local.
 
@@ -26,8 +30,7 @@ Desenvolvido para abastecer **e-commerces, sistemas ERP, plataformas de compra e
 > 
 > A base bruta de dados consolidada (com mais de 9 MB de especificações estruturadas) e o pipeline de imagens de alta resolução ficam salvos em nós de borda da Cloudflare e são acessados mediante requisições autenticadas.
 > 
-> **Para obter uma Chave de API de Produção (`ft_live_...`) ou cotas de requisições por crédito, adquira seu acesso no Marketplace oficial:**
-> 👉 **[Acessar Ponte API Marketplace](https://ponte.ozpro.com.br)**
+> **Chaves de API de produção e cotas são emitidas pela OZPro** pelos canais oficiais do produto. Nenhuma chave real vai neste repositório — nos exemplos, `SUA_CHAVE_AQUI` é só um placeholder. Nunca coloque chave na query string nem em log.
 
 ---
 
@@ -47,7 +50,8 @@ npm install fichatecnica-pro
 import FichaTecnicaPro from 'fichatecnica-pro';
 
 const ft = new FichaTecnicaPro({
-  apiKey: 'ft_live_SEU_TOKEN_AQUI' // Obtenha no Ponte API Marketplace
+  apiKey: 'SUA_CHAVE_AQUI', // placeholder — chave emitida pela OZPro
+  baseUrl: 'https://<endpoint-cloudflare>' // host do Worker publicado
 });
 
 // 1. Busca avançada no catálogo
@@ -74,16 +78,16 @@ console.log('URL da foto:', fotoUrl);
 
 ## 🔑 Autenticação Oficial (Padrão RFC 6750 & HTTP Headers)
 
-A API adota o padrão internacional **RFC 6750 ****** para todas as requisições de produção.
+A API adota o padrão internacional **RFC 6750 (Bearer)** para requisições autenticadas de produção.
 
 ### Cabeçalhos aceitos:
 
 ```http
-Authorization: ******
+Authorization: Bearer SUA_CHAVE_AQUI
 ```
 *Ou alternativamente:*
 ```http
-x-api-key: ft_live_SEU_TOKEN_AQUI
+x-api-key: SUA_CHAVE_AQUI
 ```
 
 ### Prefixos de Chave por Categoria de Serviço:
@@ -99,8 +103,7 @@ x-api-key: ft_live_SEU_TOKEN_AQUI
 
 ## 📡 Documentação Completa dos Endpoints
 
-Base URL Oficial de Borda (Cloudflare Anycast):  
-`https://ponte.ozpro.com.br`
+Base URL: host do **Cloudflare Worker** publicado da implantação — nos exemplos, `https://<endpoint-cloudflare>`. Configure esse host no SDK via `baseUrl`; nenhum host de marketplace é embutido neste README.
 
 ### 1. `GET /api/fichas/busca`
 Busca inteligentes de modelos por texto livre, fabricante ou filtros técnicos.
@@ -235,8 +238,8 @@ Entrega a imagem oficial do aparelho armazenada no bucket **Cloudflare R2** com 
 ### cURL
 
 ```bash
-curl -X GET "https://api.ozpro.com.br/api/fichas/10320" \
-  -H "Authorization: ****** \
+curl -X GET "https://<endpoint-cloudflare>/api/fichas/10320" \
+  -H "Authorization: Bearer SUA_CHAVE_AQUI" \
   -H "Accept: application/json"
 ```
 
@@ -245,9 +248,9 @@ curl -X GET "https://api.ozpro.com.br/api/fichas/10320" \
 ```python
 import requests
 
-url = "https://api.ozpro.com.br/api/fichas/busca"
+url = "https://<endpoint-cloudflare>/api/fichas/busca"
 headers = {
-    "Authorization": "******",
+    "Authorization": "Bearer SUA_CHAVE_AQUI",
     "Accept": "application/json"
 }
 params = {"q": "iPhone 18", "apenas5g": "true"}
@@ -261,10 +264,10 @@ print(f"Total encontrado: {data.get('total')}")
 
 ```php
 <?php
-$apiKey = "ft_live_SEU_TOKEN_AQUI";
-$ch = curl_init("https://api.ozpro.com.br/api/fichas/10320");
+$apiKey = "SUA_CHAVE_AQUI";
+$ch = curl_init("https://<endpoint-cloudflare>/api/fichas/10320");
 curl_setopt($ch, CURLOPT_HTTPHEADER, [
-    "Authorization: ****** . $apiKey,
+    "Authorization: Bearer " . $apiKey,
     "Accept: application/json"
 ]);
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
@@ -277,21 +280,13 @@ print_r($dados);
 
 ---
 
-## 📊 Matriz de Tarifas no Ponte API Marketplace
+## 📊 Acesso e cotas
 
-| Modalidade | Preço Base | Vantagem Principal |
-| :--- | :--- | :--- |
-| **Por Crédito** | A partir de **R$ 0,02** por consulta | Pague somente pelo que consultar. Sem mensalidade ou fidelidade. |
-| **Plano Starter** | **R$ 29,90** / mês | Até 2.000 requisições/mês com 60 RPM. Ideal para catálogos médios. |
-| **Plano Pro** | **R$ 79,90** / mês | Até 20.000 requisições/mês com 300 RPM e comparador em tempo real. |
-| **Plano Enterprise** | Sob consulta | Consultas ilimitadas, rate-limit dedicado e suporte SLA prioritário. |
-
-Contrate em segundos via PIX dinâmico com ativação imediata no painel:  
-👉 **[https://ponte.ozpro.com.br](https://ponte.ozpro.com.br)**
+Condições comerciais, cotas e preços **não são prometidos neste README** — valem as condições vigentes informadas pela OZPro no momento da contratação. O SDK e a documentação aqui são o contrato técnico de integração; a disponibilidade de cada endpoint deve ser confirmada no Worker publicado antes de ir para produção.
 
 ---
 
-## 🌐 Infraestrutura Cloudflare Edge CDN & Deploy Automático
+## 🌐 Infraestrutura Cloudflare (Workers, R2 e KV)
 
 A API FichaTecnica Pro roda nativamente na infraestrutura de borda da **Cloudflare** através de Workers, R2 Storage e cache global Anycast em mais de 300 data centers pelo mundo.
 
@@ -300,24 +295,18 @@ Para sites e e-commerces que dispensam empacotadores (Node/Webpack/Vite):
 
 ```html
 <!-- CDN de Alta Velocidade Cloudflare -->
-<script src="https://cdn.ozpro.com.br/fichatecnica-pro.min.js"></script>
+<script src="https://<endpoint-cloudflare>/fichatecnica-pro.min.js"></script>
 <script>
-  const ft = new FichaTecnicaPro({ apiKey: 'ft_live_SEU_TOKEN_AQUI' });
+  const ft = new FichaTecnicaPro({ apiKey: 'SUA_CHAVE_AQUI', baseUrl: 'https://<endpoint-cloudflare>' });
   ft.obter('10320').then(ficha => console.log(ficha));
 </script>
 ```
 
-### 2. Configuração do Cloudflare Worker (`wrangler.toml`)
-O arquivo `wrangler.toml` incluído no repositório está configurado para a conta Cloudflare oficial:
-- **Account ID:** `bc4b376a696e3280f28cf5df7fc0ff88`
-- **R2 Bucket:** `fichatecnica-fotos` (Pipeline de fotos dos aparelhos)
-- **Cache-Control:** `public, max-age=86400, s-maxage=604800` (Respostas sub-50ms)
+### 2. Publicação do Worker
+A publicação do Worker na Cloudflare é uma etapa **separada** do SDK e desta documentação: alterar este README não publica a API, e nenhum deploy automático a partir deste repositório deve ser presumido sem conferir o pipeline configurado na conta Cloudflare. Identificadores de conta e de buckets não vão neste README.
 
-### 3. Deploy Contínuo via GitHub Actions
-O repositório conta com o pipeline automatizado em `.github/workflows/deploy.yml`. A cada `push` na branch `main`:
-1. O GitHub Actions roda em container Ubuntu;
-2. Autentica na Cloudflare via secrets criptografados `CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID`;
-3. Faz o deploy do Worker e da camada CDN com zero downtime.
+### 3. Catálogo em KV — estado atual
+O catálogo de fichas já foi publicado em **Cloudflare KV**, mas o **Worker ainda não lê do KV**. Até essa leitura estar implementada, publicada e testada, trate o KV como infraestrutura preparada — não como fonte atual das respostas da API.
 
 ---
 
