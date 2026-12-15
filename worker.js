@@ -1,11 +1,10 @@
-// FichaTecnica Pro API - sync com o Worker vivo v8 (6e5beaf1) em 2026-12-15.
+// FichaTecnica Pro API - sync com o Worker vivo v9 (32eddb41) em 2026-12-15.
 // Le catalogo/detalhes/imagens do KV (binding FICHAS_KV) com fallback
 // hardcoded (SAMPLE_MODELS/BRANDS_LIST); foto nao chama R2 (bucket banido
 // 403/10003) e responde JSON via KV; sem chave obrigatoria e chave nao
 // verificada nao eleva limites; paginacao com teto; rate limit leve por IP.
-// Divergencia intencional vs vivo: health sem campo marketplace (ver
-// docs/sync-vivo-v8.md). Binding KV e redact_query_string so existem no
-// vivo hoje; nao publicar do repo sem declarar os dois no wrangler.
+// Binding KV e redact_query_string so existem no vivo hoje; nao publicar
+// do repo sem declarar os dois no wrangler (ver docs/sync-vivo-v9.md).
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
@@ -349,7 +348,7 @@ export default {
             limit: page.limit, offset: page.offset,
             hasMore: page.offset + slice.length < total,
             data: slice.map(rowToSummary)
-          }, 200, { "X-Data-Source": "kv" });
+          }, 200, { "Cache-Control": "public, max-age=300", "X-Data-Source": "kv" });
         }
         let resultados = Object.values(SAMPLE_MODELS);
         if (query) resultados = resultados.filter((m) => m.name.toLowerCase().includes(query) || m.brand.toLowerCase().includes(query) || m.nid === query);
