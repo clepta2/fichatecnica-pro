@@ -110,8 +110,8 @@ function validateAuth(request, env) {
       error: {
         ok: false,
         code: 'UNAUTHORIZED',
-        message: 'Chave de API ausente. Envie o cabeçalho "Authorization: ****** ft_live_..." ou "x-api-key: ft_live_...".',
-        marketplace: env.MARKETPLACE_URL || 'https://ponte.ozpro.com.br',
+        message: 'Chave de API ausente. Envie o cabeçalho "Authorization: Bearer SUA_CHAVE_AQUI" ou "x-api-key: SUA_CHAVE_AQUI".',
+        marketplace: env.MARKETPLACE_URL || '',
         documentation: 'https://github.com/clepta2/fichatecnica-pro#readme'
       }
     };
@@ -133,8 +133,8 @@ function validateAuth(request, env) {
     error: {
       ok: false,
       code: 'INVALID_API_KEY',
-      message: 'Chave de API inválida ou expirada. Adquira ou renove sua chave de acesso na Ponte API.',
-      marketplace: env.MARKETPLACE_URL || 'https://ponte.ozpro.com.br'
+      message: 'Chave de API inválida ou expirada. Adquira ou renove sua chave de acesso (SUA_CHAVE_AQUI).',
+      marketplace: env.MARKETPLACE_URL || ''
     }
   };
 }
@@ -161,7 +161,7 @@ export default {
         totalBrands: 119,
         edgeLocation: request.cf ? request.cf.colo : 'global',
         docs: 'https://github.com/clepta2/fichatecnica-pro',
-        marketplace: env.MARKETPLACE_URL || 'https://ponte.ozpro.com.br'
+        marketplace: env.MARKETPLACE_URL || ''
       });
     }
 

@@ -17,7 +17,9 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const DEFAULT_BASE_URL = 'https://ponte.ozpro.com.br';
+  // Sem host padrão embutido: configure config.baseUrl com o host do
+  // Worker Cloudflare publicado (ex.: 'https://<endpoint-cloudflare>').
+  const DEFAULT_BASE_URL = '';
   const DEFAULT_TIMEOUT = 10000;
 
   // Modelos de amostra para testes em modo Sandbox (sem chave paga)
@@ -77,13 +79,14 @@
   class FichaTecnicaPro {
     /**
      * @param {Object} [config]
-     * @param {string} [config.apiKey] - Chave da API (ft_live_... ou ft_free_...)
-     * @param {string} [config.baseUrl] - URL base da API Cloudflare Edge
+     * @param {string} [config.apiKey] - Chave da API ('SUA_CHAVE_AQUI')
+     * @param {string} [config.baseUrl] - URL base do Worker Cloudflare publicado
+     *   (ex.: 'https://<endpoint-cloudflare>'); obrigatória para chamadas remotas
      * @param {number} [config.timeoutMs] - Timeout da requisição em milissegundos
      */
     constructor(config = {}) {
       this.apiKey = config.apiKey || (typeof process !== 'undefined' && process.env && process.env.FICHATECNICA_API_KEY) || '';
-      this.baseUrl = (config.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');
+      this.baseUrl = String(config.baseUrl || DEFAULT_BASE_URL).trim().replace(/\/+$/, '');
       this.timeoutMs = config.timeoutMs || DEFAULT_TIMEOUT;
       this.cache = new Map();
     }
@@ -110,6 +113,12 @@
      * @private
      */
     async _request(path, params = {}) {
+      if (!this.baseUrl) {
+        if (!this.apiKey && (path.includes('/fichas/') || path.includes('/busca'))) {
+          return this._sandboxFallback(path, params);
+        }
+        throw new Error('baseUrl não configurada: passe config.baseUrl com o host do Worker Cloudflare publicado (ex.: https://<endpoint-cloudflare>). Nenhum host padrão é embutido no SDK.');
+      }
       const qs = new URLSearchParams();
       for (const [k, v] of Object.entries(params)) {
         if (v !== undefined && v !== null && v !== '') {
@@ -227,6 +236,9 @@
      * @returns {string}
      */
     obterFotoUrl(nid, options = {}) {
+      if (!this.baseUrl) {
+        throw new Error('baseUrl não configurada: passe config.baseUrl com o host do Worker Cloudflare publicado (ex.: https://<endpoint-cloudflare>).');
+      }
       const cleanNid = String(nid || '').replace(/\D/g, '');
       const rawParam = options.raw ? '&raw=1' : '';
       return `${this.baseUrl}/api/ficha-foto?nid=${cleanNid}${rawParam}`;
