@@ -1,19 +1,36 @@
+# FichaTecnica Pro API — alinhado ao Worker vivo v9 (2026-12-15).
+# account_id omitido de propósito: o Wrangler/Workers Builds resolve a conta
+# pelo login ou pela variável CLOUDFLARE_ACCOUNT_ID do ambiente de build.
 name = "fichatecnica-pro-api"
 main = "worker.js"
 compatibility_date = "2026-10-01"
-account_id = "10db5eac4dab12f6842b855a953d3018"
 workers_dev = true
 
-# Pipeline de Fotos em Alta Resolução (Cloudflare R2 Bucket)
-[[r2_buckets]]
-binding = "FICHAS_R2"
-bucket_name = "fichatecnicas-pro"
+# Catálogo de fichas (leitura pública, sem chave obrigatória).
+# Namespace conferido pelo binding FICHAS_KV da versão viva v9;
+# o id é identificador do namespace, não é segredo.
+# NÃO declarar R2: o bucket está banido (403/10003) e o vivo não usa R2.
+[[kv_namespaces]]
+binding = "FICHAS_KV"
+id = "cd3c5a4d7d184376afe6ddf60584ba40"
 
 [observability]
 enabled = true
+head_sampling_rate = 1
+redact_query_string = true
 
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
+
+[observability.traces]
+enabled = false
+
+# Vars iguais às plain_text do vivo v9. MARKETPLACE_URL foi removido na v9
+# (sem URL externa/marketplace) e não deve voltar.
 [vars]
 ENVIRONMENT = "production"
 API_VERSION = "1.0.0"
-MARKETPLACE_URL = "https://ponte.ozpro.com.br"
 DEFAULT_CACHE_TTL = "86400"
