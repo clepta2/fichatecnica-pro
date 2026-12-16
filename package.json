@@ -14,11 +14,9 @@
     "especificacoes",
     "hardware",
     "comparador",
-    "api",
-    "ozpro",
-    "ponte-api"
+    "api"
   ],
-  "author": "OZPro Enterprise Cloud",
+  "author": "clepta2",
   "license": "MIT",
   "homepage": "https://github.com/clepta2/fichatecnica-pro#readme",
   "repository": {
