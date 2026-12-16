@@ -201,6 +201,40 @@ function slugify(s) {
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
 
+
+// __fichaHealth7729BuscaXiaomi20261215
+function normalizeSearch(s) {
+  return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ").trim();
+}
+function matchesSearch(parts, query) {
+  const hayTokens = normalizeSearch(parts.join(" ")).split(" ").filter(Boolean);
+  const haystack = hayTokens.join(" ");
+  const tokens = normalizeSearch(query).split(" ").filter(Boolean);
+  return tokens.length > 0 && tokens.every((token) => /^\d+$/.test(token)
+    ? hayTokens.some((h) => new RegExp("^" + token + "[a-z]*$").test(h))
+    : haystack.includes(token));
+}
+
+// Ranking da busca: modelo exato (marca+nome == q, ou nome == q) primeiro,
+// depois quem comeca com a frase, depois quem contem a frase; ordem do
+// catalogo desempata. Sem isso "Xiaomi 15" achava 6 mas o exato vinha por
+// ultimo, fora de listas curtas (limit pequeno na tela).
+function searchRank(brand, name, query) {
+  const hay = normalizeSearch(brand + " " + name);
+  const nome = normalizeSearch(name);
+  if (hay === query || nome === query) return 0;
+  if (hay.startsWith(query + " ") || nome.startsWith(query + " ")) return 1;
+  if (hay.includes(query)) return 2;
+  return 3;
+}
+function sortSearch(list, query, getBrand, getName) {
+  return list
+    .map((item, i) => ({ item, i, rank: searchRank(getBrand(item), getName(item), query) }))
+    .sort((a, b) => a.rank - b.rank || a.i - b.i)
+    .map((x) => x.item);
+}
+
 function rowToSummary(r) {
   return {
     nid: String(r[0]), brand: r[1], name: r[2], so: r[3] || "N/D",
@@ -298,8 +332,12 @@ async function handleFetch(request, env, ctx, rl) {
       const keyPresent = false;
 
       if (path === "/" || path === "/health") {
-        const manifesto = await loadManifesto(env);
-        const fonte = manifesto ? "kv" : "fallback";
+        const [manifesto, rows] = await Promise.all([loadManifesto(env), loadCatalogo(env)]);
+        const fonte = rows || manifesto ? "kv" : "fallback";
+        const totalModelsCataloged = rows ? rows.length : (manifesto?.catalogo?.aparelhos ?? 7707);
+        const totalBrands = rows
+          ? new Set(rows.map((r) => r[1]).filter(Boolean)).size
+          : (manifesto?.catalogo?.marcas ?? 119);
         return jsonResponse({
           ok: true,
           service: "FichaTecnica Pro - Cloudflare Edge API Gateway",
@@ -307,8 +345,8 @@ async function handleFetch(request, env, ctx, rl) {
           preview: false,
           fonte,
           version: env.API_VERSION || "1.0.0",
-          totalModelsCataloged: manifesto?.catalogo?.aparelhos ?? 7707,
-          totalBrands: manifesto?.catalogo?.marcas ?? 119,
+          totalModelsCataloged,
+          totalBrands,
           catalogoColetadoEm: manifesto?.coletado_em ?? null,
           edgeLocation: request.cf ? request.cf.colo : "global"
         }, 200, { "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=60", "X-Data-Source": fonte });
@@ -343,14 +381,14 @@ async function handleFetch(request, env, ctx, rl) {
       if (path === "/api/fichas/busca") {
         const page = parsePagination(url);
         if (page.error) return jsonResponse({ ok: false, code: "PAGINATION_LIMIT", message: page.error, maxLimit: MAX_LIMIT }, 400);
-        const query = (url.searchParams.get("q") || "").toLowerCase().trim();
-        const marca = (url.searchParams.get("marca") || "").toLowerCase().trim();
+        const query = normalizeSearch(url.searchParams.get("q") || "");
+        const marca = normalizeSearch(url.searchParams.get("marca") || "");
         const apenas5g = url.searchParams.get("apenas5g") === "true";
         const rows = await loadCatalogo(env);
         if (rows) {
           let filtered = rows;
-          if (query) filtered = filtered.filter((r) => String(r[2]).toLowerCase().includes(query) || String(r[1]).toLowerCase().includes(query) || String(r[0]) === query);
-          if (marca) filtered = filtered.filter((r) => String(r[1]).toLowerCase() === marca);
+          if (query) filtered = sortSearch(filtered.filter((r) => matchesSearch([r[1], r[2], r[0]], query)), query, (r) => r[1], (r) => r[2]);
+          if (marca) filtered = filtered.filter((r) => normalizeSearch(r[1]) === marca);
           if (apenas5g) {
             const detalhes = await loadDetalhes(env);
             if (detalhes) filtered = filtered.filter((r) => detalhes["n" + r[0]]?.g5 === true);
@@ -365,8 +403,8 @@ async function handleFetch(request, env, ctx, rl) {
           }, 200, { "Cache-Control": "public, max-age=300, s-maxage=3600, stale-while-revalidate=600", "X-Data-Source": "kv" });
         }
         let resultados = Object.values(SAMPLE_MODELS);
-        if (query) resultados = resultados.filter((m) => m.name.toLowerCase().includes(query) || m.brand.toLowerCase().includes(query) || m.nid === query);
-        if (marca) resultados = resultados.filter((m) => m.brand.toLowerCase() === marca);
+        if (query) resultados = sortSearch(resultados.filter((m) => matchesSearch([m.brand, m.name, m.nid], query)), query, (m) => m.brand, (m) => m.name);
+        if (marca) resultados = resultados.filter((m) => normalizeSearch(m.brand) === marca);
         if (apenas5g) resultados = resultados.filter((m) => m.specs && m.specs.g5 === true);
         return jsonResponse({
           ok: true, fonte: "fallback", keyPresent, total: resultados.length,
@@ -431,7 +469,7 @@ export default {
     let cacheKey = null;
     if (request.method === "GET" && typeof caches !== "undefined") {
       const kp = "0"; // chave nao validada = sem chave: mesmo cache publico
-      cacheKey = new Request(url.origin + url.pathname + url.search + (url.search ? "&" : "?") + "__kp=" + kp, { method: "GET" });
+      cacheKey = new Request(url.origin + url.pathname + url.search + (url.search ? "&" : "?") + "__kp=" + kp + "&__v=health7729-xiaomi-ranking-v3-20261215", { method: "GET" });
       try {
         const hit = await caches.default.match(cacheKey);
         if (hit && !rl.limited) {
