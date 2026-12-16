@@ -1,6 +1,7 @@
 /**
  * FichaTecnica Pro SDK v1.0.0
- * Biblioteca cliente oficial para integração com a API FichaTecnica Pro (OZPro Cloud).
+ * Biblioteca cliente oficial para integração com a API FichaTecnica Pro.
+ * Leitura pública, sem chave obrigatória.
  * Compatível com Node.js (18+), navegadores modernos, Bun e Cloudflare Workers.
  *
  * @license MIT
@@ -17,10 +18,10 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const DEFAULT_BASE_URL = 'https://ponte.ozpro.com.br';
+  const DEFAULT_BASE_URL = 'https://fichatecnica-pro-api.fichatecnica-api.workers.dev';
   const DEFAULT_TIMEOUT = 10000;
 
-  // Modelos de amostra para testes em modo Sandbox (sem chave paga)
+  // Modelos de amostra para o fallback Sandbox offline
   const SANDBOX_MOCKS = {
     '10320': {
       id: 'samsung-galaxy-s26-ultra',
@@ -77,8 +78,8 @@
   class FichaTecnicaPro {
     /**
      * @param {Object} [config]
-     * @param {string} [config.apiKey] - Chave da API (ft_live_... ou ft_free_...)
-     * @param {string} [config.baseUrl] - URL base da API Cloudflare Edge
+     * @param {string} [config.apiKey] - Opcional; a leitura pública não exige chave
+     * @param {string} [config.baseUrl] - URL base opcional (padrão: https://fichatecnica-pro-api.fichatecnica-api.workers.dev)
      * @param {number} [config.timeoutMs] - Timeout da requisição em milissegundos
      */
     constructor(config = {}) {
@@ -99,7 +100,7 @@
         'User-Agent': 'FichaTecnicaPro-SDK/1.0.0'
       };
       if (this.apiKey) {
-        headers['Authorization'] = `****** ${this.apiKey}`;
+        headers['Authorization'] = `Bearer ${this.apiKey}`;
         headers['x-api-key'] = this.apiKey;
       }
       return headers;
@@ -151,7 +152,7 @@
       } catch (err) {
         if (timeoutId) clearTimeout(timeoutId);
 
-        // Fallback gracioso para modo Sandbox se estiver sem chave ou offline
+        // Fallback gracioso para modo Sandbox se estiver offline (sem chave)
         if (!this.apiKey && (path.includes('/fichas/') || path.includes('/busca'))) {
           return this._sandboxFallback(path, params);
         }
@@ -160,7 +161,7 @@
     }
 
     /**
-     * Fallback para testes sem chave (retorna modelos de demonstração)
+     * Fallback offline (retorna modelos de demonstração)
      * @private
      */
     _sandboxFallback(path, params) {
