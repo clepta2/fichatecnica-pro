@@ -1,15 +1,15 @@
-// FichaTecnica Pro API - sync com o Worker vivo v9 (32eddb41) em 2026-12-15.
-// Le catalogo/detalhes/imagens do KV (binding FICHAS_KV) com fallback
-// hardcoded (SAMPLE_MODELS/BRANDS_LIST); foto nao chama R2 (bucket banido
-// 403/10003) e responde JSON via KV; sem chave obrigatoria e chave nao
-// verificada nao eleva limites; paginacao com teto; rate limit leve por IP.
-// Binding KV e redact_query_string so existem no vivo hoje; nao publicar
-// do repo sem declarar os dois no wrangler (ver docs/sync-vivo-v9.md).
+// FichaTecnica Pro API - PREVIEW frente S (catalogo via KV, sem deployment de producao)
+// Base: codigo da versao servindo v4 (73cb1c97) baixado via API em 2026-12-15.
+// Mudancas preview: le catalogo/detalhes/imagens do KV (binding FICHAS_KV) com
+// fallback hardcoded atual (SAMPLE_MODELS/BRANDS_LIST); foto nao chama R2
+// (bucket banido 403/10003) e responde JSON; sem chave obrigatoria e chave
+// nao verificada nao eleva limites; paginacao com teto; rate limit leve por IP.
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, x-api-key, x-company-id",
-  "Access-Control-Max-Age": "86400"
+  "Access-Control-Max-Age": "86400",
+  "Access-Control-Expose-Headers": "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-Edge-Cache, Cache-Control"
 };
 var SAMPLE_MODELS = {
   "10320": {
@@ -205,19 +205,24 @@ function rowToSummary(r) {
   return {
     nid: String(r[0]), brand: r[1], name: r[2], so: r[3] || "N/D",
     cameraMp: r[4] || 0, ramGb: r[5] || 0, telaPolegadas: r[7] || 0,
-    resolucao: r[8] || "", notaGeral: r[9] || 0, url: r[10] || ""
+    resolucao: r[8] || "", notaGeral: r[9] || 0, id: slugify(r[1] + " " + r[2])
   };
 }
 
-function rateLimited(request) {
+const RATE_LIMIT_MAX = 60;
+function rateLimitInfo(request) {
   const ip = request.headers.get("cf-connecting-ip") || "sem-ip";
   const now = Date.now();
-  const windowMs = 60 * 1000, max = 60;
+  const windowMs = 60 * 1000;
   let hits = (ipHits.get(ip) || []).filter((t) => now - t < windowMs);
   hits.push(now);
   ipHits.set(ip, hits);
   if (ipHits.size > 5000) ipHits.clear();
-  return hits.length > max;
+  return {
+    limited: hits.length > RATE_LIMIT_MAX,
+    remaining: Math.max(0, RATE_LIMIT_MAX - hits.length),
+    resetAt: (hits[0] || now) + windowMs
+  };
 }
 
 function parsePagination(url) {
@@ -240,6 +245,14 @@ function parsePagination(url) {
   return { limit, offset };
 }
 
+function detPublico(det) {
+  if (!det || typeof det !== "object") return det;
+  const copia = { ...det };
+  delete copia.url;
+  delete copia.image;
+  return copia;
+}
+
 async function findDevice(env, idOrNid) {
   const rows = await loadCatalogo(env);
   if (rows) {
@@ -257,9 +270,8 @@ async function findDevice(env, idOrNid) {
           nid, id: slugify(row[1] + " " + row[2]), brand: row[1], name: row[2],
           so: row[3] || "", cameraMp: row[4] || 0, ramGb: row[5] || 0,
           telaPolegadas: row[7] || 0, resolucao: row[8] || "", notaGeral: row[9] || 0,
-          url: row[10] || "",
           imagePath: imagens ? (imagens[nid] || null) : null,
-          detalhes: det
+          detalhes: detPublico(det)
         }
       };
     }
@@ -269,19 +281,21 @@ async function findDevice(env, idOrNid) {
   return found ? { fonte: "fallback", data: found } : null;
 }
 
-export default {
-  async fetch(request, env, ctx) {
+async function handleFetch(request, env, ctx, rl) {
     try {
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
-      if (request.method !== "GET") return jsonResponse({ ok: false, code: "METHOD_NOT_ALLOWED", message: "Somente GET." }, 405);
-      if (rateLimited(request)) {
-        return jsonResponse({ ok: false, code: "RATE_LIMITED", message: "Muitas requisicoes; tente em instantes." }, 429, { "Retry-After": "60" });
+      if (request.method !== "GET") return jsonResponse({ ok: false, code: "METHOD_NOT_ALLOWED", message: "Somente GET." }, 405, { "Allow": "GET, OPTIONS" });
+      if (rl.limited) {
+        return jsonResponse({ ok: false, code: "RATE_LIMITED", message: "Muitas requisicoes; tente em instantes." }, 429,
+          { "Retry-After": String(Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000))) });
       }
       const url = new URL(request.url);
       const path = url.pathname.replace(/\/+$/, "") || "/";
-      // Nenhuma chave e obrigatoria e nenhuma chave nao verificada
-      // eleva limites (prefixo ft_live_ etc. nao e prova de pagamento).
-      const keyPresent = Boolean(request.headers.get("Authorization") || request.headers.get("x-api-key"));
+      // Nenhuma chave e obrigatoria e nao ha validacao de chave nesta API:
+      // Authorization/x-api-key enviados (validos ou inventados) sao ignorados
+      // e tratados exatamente como sem chave (plano publico, mesma cota/cache).
+      // keyPresent so pode virar true com validacao real no servidor.
+      const keyPresent = false;
 
       if (path === "/" || path === "/health") {
         const manifesto = await loadManifesto(env);
@@ -297,7 +311,7 @@ export default {
           totalBrands: manifesto?.catalogo?.marcas ?? 119,
           catalogoColetadoEm: manifesto?.coletado_em ?? null,
           edgeLocation: request.cf ? request.cf.colo : "global"
-        }, 200, { "X-Data-Source": fonte });
+        }, 200, { "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=60", "X-Data-Source": fonte });
       }
 
       if (path === "/api/ficha-foto") {
@@ -312,7 +326,7 @@ export default {
         if (!imagePath) {
           return jsonResponse({ ok: false, code: "PHOTO_NOT_FOUND", nid, fonte: "kv", message: "Sem foto mapeada para este nid." }, 404);
         }
-        return jsonResponse({ ok: true, nid, imagePath, fonte: "kv-imagens", r2: "unavailable" }, 200, { "X-Data-Source": "kv" });
+        return jsonResponse({ ok: true, nid, imagePath, fonte: "kv-imagens", r2: "unavailable" }, 200, { "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400", "X-Data-Source": "kv" });
       }
 
       if (path === "/api/fichas/marcas") {
@@ -320,10 +334,10 @@ export default {
         if (rows) {
           const brands = [...new Set(rows.map((r) => r[1]).filter(Boolean))].sort((a, b) => a.localeCompare(b));
           return jsonResponse({ ok: true, fonte: "kv", total: brands.length, data: brands }, 200,
-            { "Cache-Control": "public, max-age=3600", "X-Data-Source": "kv" });
+            { "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400", "X-Data-Source": "kv" });
         }
         return jsonResponse({ ok: true, fonte: "fallback", total: BRANDS_LIST.length, data: BRANDS_LIST }, 200,
-          { "X-Data-Source": "fallback" });
+          { "Cache-Control": "public, max-age=60, s-maxage=60, stale-while-revalidate=60", "X-Data-Source": "fallback" });
       }
 
       if (path === "/api/fichas/busca") {
@@ -348,7 +362,7 @@ export default {
             limit: page.limit, offset: page.offset,
             hasMore: page.offset + slice.length < total,
             data: slice.map(rowToSummary)
-          }, 200, { "Cache-Control": "public, max-age=300", "X-Data-Source": "kv" });
+          }, 200, { "Cache-Control": "public, max-age=300, s-maxage=3600, stale-while-revalidate=600", "X-Data-Source": "kv" });
         }
         let resultados = Object.values(SAMPLE_MODELS);
         if (query) resultados = resultados.filter((m) => m.name.toLowerCase().includes(query) || m.brand.toLowerCase().includes(query) || m.nid === query);
@@ -362,7 +376,7 @@ export default {
             cameraMp: r.specs?.camera?.mp || 0, ramGb: r.specs?.ram || 0,
             telaPolegadas: r.specs?.tela?.polegadas || 0, notaGeral: r.scores?.hardware || 9
           }))
-        }, 200, { "X-Data-Source": "fallback" });
+        }, 200, { "Cache-Control": "public, max-age=60, s-maxage=60, stale-while-revalidate=60", "X-Data-Source": "fallback" });
       }
 
       if (path === "/api/fichas/comparar") {
@@ -371,7 +385,7 @@ export default {
         if (!idA || !idB) return jsonResponse({ ok: false, code: "PARAMS_REQUIRED", message: "Informe a e b." }, 400);
         const devA = await findDevice(env, idA);
         const devB = await findDevice(env, idB);
-        if (!devA || !devB) return jsonResponse({ ok: false, code: "DEVICE_NOT_FOUND", message: "Um dos aparelhos nao foi encontrado." }, 404);
+        if (!devA || !devB) return jsonResponse({ ok: false, code: "DEVICE_NOT_FOUND", message: "Um dos aparelhos nao foi encontrado." }, 404, { "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=60" });
         const cam = (d) => d.data.cameraMp ?? d.data.specs?.camera?.mp ?? 0;
         const bat = (d) => d.data.detalhes?.bateriaMah ?? d.data.specs?.bateria?.mah ?? 0;
         const ram = (d) => d.data.ramGb ?? d.data.specs?.ram ?? 0;
@@ -382,23 +396,62 @@ export default {
             maiorBateria: bat(devA) >= bat(devB) ? devA.data.name : devB.data.name,
             maiorRam: ram(devA) >= ram(devB) ? devA.data.name : devB.data.name
           }
-        });
+        }, 200, { "Cache-Control": "public, max-age=300, s-maxage=3600, stale-while-revalidate=600", "X-Data-Source": devA.fonte });
       }
 
       if (path.startsWith("/api/fichas/")) {
         const idOrNid = decodeURIComponent(path.replace("/api/fichas/", "")).trim();
-        if (!idOrNid || idOrNid.includes("/")) return jsonResponse({ ok: false, code: "NOT_FOUND", message: "Rota nao encontrada." }, 404);
+        if (!idOrNid || idOrNid.includes("/")) return jsonResponse({ ok: false, code: "NOT_FOUND", message: "Rota nao encontrada." }, 404, { "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=60" });
         const found = await findDevice(env, idOrNid);
         if (!found) {
-          return jsonResponse({ ok: false, code: "DEVICE_NOT_FOUND", message: "Aparelho nao encontrado no catalogo." }, 404);
+          return jsonResponse({ ok: false, code: "DEVICE_NOT_FOUND", message: "Aparelho nao encontrado no catalogo." }, 404, { "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=60" });
         }
         return jsonResponse({ ok: true, fonte: found.fonte, data: found.data }, 200,
-          { "Cache-Control": "public, max-age=3600", "X-Data-Source": found.fonte });
+          { "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400", "X-Data-Source": found.fonte });
       }
 
-      return jsonResponse({ ok: false, code: "NOT_FOUND", message: "Rota nao encontrada." }, 404);
+      return jsonResponse({ ok: false, code: "NOT_FOUND", message: "Rota nao encontrada." }, 404, { "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=60" });
     } catch (err) {
       return jsonResponse({ ok: false, code: "INTERNAL_ERROR", message: "Erro interno no preview." }, 503);
     }
+}
+
+function rateHeaders(headers, rl) {
+  headers.set("X-RateLimit-Limit", String(RATE_LIMIT_MAX));
+  headers.set("X-RateLimit-Remaining", String(rl.remaining));
+  headers.set("X-RateLimit-Reset", String(Math.ceil(rl.resetAt / 1000)));
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const rl = request.method === "OPTIONS"
+      ? { limited: false, remaining: RATE_LIMIT_MAX, resetAt: Date.now() + 60000 }
+      : rateLimitInfo(request);
+    const url = new URL(request.url);
+    let cacheKey = null;
+    if (request.method === "GET" && typeof caches !== "undefined") {
+      const kp = "0"; // chave nao validada = sem chave: mesmo cache publico
+      cacheKey = new Request(url.origin + url.pathname + url.search + (url.search ? "&" : "?") + "__kp=" + kp, { method: "GET" });
+      try {
+        const hit = await caches.default.match(cacheKey);
+        if (hit && !rl.limited) {
+          const headers = new Headers(hit.headers);
+          rateHeaders(headers, rl);
+          headers.set("X-Edge-Cache", "HIT");
+          return new Response(hit.body, { status: hit.status, headers });
+        }
+      } catch (e) { /* cache de borda e otimizacao, nunca quebra a leitura */ }
+    }
+    const res = await handleFetch(request, env, ctx, rl);
+    const headers = new Headers(res.headers);
+    rateHeaders(headers, rl);
+    if (!headers.has("Cache-Control")) headers.set("Cache-Control", "no-store");
+    if (request.method === "GET") headers.set("X-Edge-Cache", "MISS");
+    const out = new Response(res.body, { status: res.status, headers });
+    if (cacheKey && out.status === 200 && headers.get("X-Data-Source") !== "fallback" &&
+        (headers.get("Cache-Control") || "").includes("s-maxage")) {
+      try { ctx.waitUntil(caches.default.put(cacheKey, out.clone())); } catch (e) {}
+    }
+    return out;
   }
 };
