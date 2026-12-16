@@ -235,10 +235,28 @@ function sortSearch(list, query, getBrand, getName) {
     .map((x) => x.item);
 }
 
+
+// __fichaCpuGhzResumo20261215
+// cpuGhz = maior clock do processador (GHz), ja corrigido no catalogo KV
+// em r[6]; 0 quando o detalhe nao traz clock. Fallback hardcoded parseia
+// specs.cpu ("2x 4.74 GHz + 6x 3.62 GHz" -> 4.74; aceita MHz e virgula).
+function cpuGhzResumo(v) {
+  const n = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(",", "."));
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
+}
+function cpuGhzDeTexto(texto) {
+  let maior = 0;
+  for (const m of String(texto || "").matchAll(/(\d+(?:[.,]\d+)?)\s*(GHz|MHz)/gi)) {
+    let v = parseFloat(m[1].replace(",", "."));
+    if (/mhz/i.test(m[2])) v /= 1000;
+    if (v > maior) maior = v;
+  }
+  return cpuGhzResumo(maior);
+}
 function rowToSummary(r) {
   return {
     nid: String(r[0]), brand: r[1], name: r[2], so: r[3] || "N/D",
-    cameraMp: r[4] || 0, ramGb: r[5] || 0, telaPolegadas: r[7] || 0,
+    cameraMp: r[4] || 0, ramGb: r[5] || 0, cpuGhz: cpuGhzResumo(r[6]), telaPolegadas: r[7] || 0,
     resolucao: r[8] || "", notaGeral: r[9] || 0, id: slugify(r[1] + " " + r[2])
   };
 }
@@ -279,11 +297,50 @@ function parsePagination(url) {
   return { limit, offset };
 }
 
-function detPublico(det) {
+
+// __fichaPrecoQualidade20261215
+// Preco do catalogo e referencia, nao verdade: null/invalido/outlier nao
+// expoe `price` (site nao mostra), e precoInfo traz fonte/data/qualidade.
+let precoStatsCache = null;
+function precoValido(v) { return typeof v === "number" && Number.isFinite(v) && v > 0; }
+function precoStats(detalhes) {
+  if (precoStatsCache) return precoStatsCache;
+  if (!detalhes || typeof detalhes !== "object") return null;
+  const valores = [];
+  let semPreco = 0;
+  for (const det of Object.values(detalhes)) {
+    if (det && precoValido(det.price)) valores.push(det.price); else semPreco++;
+  }
+  if (!valores.length) return null;
+  valores.sort((a, b) => a - b);
+  const q = (p) => valores[Math.min(valores.length - 1, Math.floor(p * valores.length))];
+  const q1 = q(0.25), mediana = q(0.5), q3 = q(0.75);
+  const limiteOutlier = Math.round(q3 + 3 * (q3 - q1));
+  const outliers = valores.filter((v) => v > limiteOutlier).length;
+  precoStatsCache = { comPreco: valores.length, semPreco, outliers, mediana, q1, q3, limiteOutlier, moeda: "BRL" };
+  return precoStatsCache;
+}
+function precoInfoDe(raw, ctx) {
+  const stats = ctx && ctx.stats;
+  const valido = precoValido(raw);
+  const outlier = valido && !!stats && raw > stats.limiteOutlier;
+  return {
+    exibir: valido && !outlier,
+    qualidade: !valido ? "ausente" : outlier ? "outlier" : "ok",
+    valorReferencia: valido ? raw : null,
+    moeda: "BRL",
+    fonte: (ctx && ctx.fonte) || "catalogo-ficha-tecnica",
+    coletadoEm: (ctx && ctx.coletadoEm) || null,
+    limiteOutlier: stats ? stats.limiteOutlier : null
+  };
+}
+function detPublico(det, ctx) {
   if (!det || typeof det !== "object") return det;
   const copia = { ...det };
   delete copia.url;
   delete copia.image;
+  copia.precoInfo = precoInfoDe(copia.price, ctx || {});
+  if (!copia.precoInfo.exibir) delete copia.price;
   return copia;
 }
 
@@ -297,22 +354,26 @@ async function findDevice(env, idOrNid) {
       const nid = String(row[0]);
       const detalhes = await loadDetalhes(env);
       const imagens = await loadImagens(env);
+      const manifesto = await loadManifesto(env);
       const det = detalhes ? (detalhes["n" + nid] || null) : null;
       return {
         fonte: "kv",
         data: {
           nid, id: slugify(row[1] + " " + row[2]), brand: row[1], name: row[2],
-          so: row[3] || "", cameraMp: row[4] || 0, ramGb: row[5] || 0,
+          so: row[3] || "", cameraMp: row[4] || 0, ramGb: row[5] || 0, cpuGhz: cpuGhzResumo(row[6]),
           telaPolegadas: row[7] || 0, resolucao: row[8] || "", notaGeral: row[9] || 0,
           imagePath: imagens ? (imagens[nid] || null) : null,
-          detalhes: detPublico(det)
+          detalhes: detPublico(det, { fonte: "catalogo-kv", coletadoEm: manifesto?.coletado_em ?? null, stats: precoStats(detalhes) })
         }
       };
     }
     return null;
   }
   const found = Object.values(SAMPLE_MODELS).find((m) => m.id === idOrNid || m.nid === idOrNid);
-  return found ? { fonte: "fallback", data: found } : null;
+  if (!found) return null;
+  const copia = { ...found, cpuGhz: cpuGhzDeTexto(found.specs?.cpu), precoInfo: precoInfoDe(found.price, { fonte: "fallback", coletadoEm: null, stats: null }) };
+  if (!copia.precoInfo.exibir) delete copia.price;
+  return { fonte: "fallback", data: copia };
 }
 
 async function handleFetch(request, env, ctx, rl) {
@@ -332,7 +393,7 @@ async function handleFetch(request, env, ctx, rl) {
       const keyPresent = false;
 
       if (path === "/" || path === "/health") {
-        const [manifesto, rows] = await Promise.all([loadManifesto(env), loadCatalogo(env)]);
+        const [manifesto, rows, detalhes] = await Promise.all([loadManifesto(env), loadCatalogo(env), loadDetalhes(env)]);
         const fonte = rows || manifesto ? "kv" : "fallback";
         const totalModelsCataloged = rows ? rows.length : (manifesto?.catalogo?.aparelhos ?? 7707);
         const totalBrands = rows
@@ -348,6 +409,7 @@ async function handleFetch(request, env, ctx, rl) {
           totalModelsCataloged,
           totalBrands,
           catalogoColetadoEm: manifesto?.coletado_em ?? null,
+          precoQualidade: detalhes ? { ...precoStats(detalhes), fonte: "catalogo-kv", coletadoEm: manifesto?.coletado_em ?? null, regra: "price oculto quando ausente/invalido/outlier (Q3+3*IQR); ver precoInfo no detalhe" } : null,
           edgeLocation: request.cf ? request.cf.colo : "global"
         }, 200, { "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=60", "X-Data-Source": fonte });
       }
@@ -411,7 +473,7 @@ async function handleFetch(request, env, ctx, rl) {
           limit: page.limit, offset: page.offset, hasMore: false,
           data: resultados.slice(page.offset, page.offset + page.limit).map((r) => ({
             nid: r.nid, brand: r.brand, name: r.name, so: r.specs?.so || "N/D",
-            cameraMp: r.specs?.camera?.mp || 0, ramGb: r.specs?.ram || 0,
+            cameraMp: r.specs?.camera?.mp || 0, ramGb: r.specs?.ram || 0, cpuGhz: cpuGhzDeTexto(r.specs?.cpu),
             telaPolegadas: r.specs?.tela?.polegadas || 0, notaGeral: r.scores?.hardware || 9
           }))
         }, 200, { "Cache-Control": "public, max-age=60, s-maxage=60, stale-while-revalidate=60", "X-Data-Source": "fallback" });
@@ -427,12 +489,14 @@ async function handleFetch(request, env, ctx, rl) {
         const cam = (d) => d.data.cameraMp ?? d.data.specs?.camera?.mp ?? 0;
         const bat = (d) => d.data.detalhes?.bateriaMah ?? d.data.specs?.bateria?.mah ?? 0;
         const ram = (d) => d.data.ramGb ?? d.data.specs?.ram ?? 0;
+        const ghz = (d) => d.data.cpuGhz ?? cpuGhzDeTexto(d.data.specs?.cpu);
         return jsonResponse({
           ok: true, fonte: devA.fonte, aparelhoA: devA.data, aparelhoB: devB.data,
           comparativo: {
             melhorCamera: cam(devA) >= cam(devB) ? devA.data.name : devB.data.name,
             maiorBateria: bat(devA) >= bat(devB) ? devA.data.name : devB.data.name,
-            maiorRam: ram(devA) >= ram(devB) ? devA.data.name : devB.data.name
+            maiorRam: ram(devA) >= ram(devB) ? devA.data.name : devB.data.name,
+            maiorCpuGhz: (ghz(devA) || ghz(devB)) ? (ghz(devA) >= ghz(devB) ? devA.data.name : devB.data.name) : null
           }
         }, 200, { "Cache-Control": "public, max-age=300, s-maxage=3600, stale-while-revalidate=600", "X-Data-Source": devA.fonte });
       }
@@ -469,7 +533,7 @@ export default {
     let cacheKey = null;
     if (request.method === "GET" && typeof caches !== "undefined") {
       const kp = "0"; // chave nao validada = sem chave: mesmo cache publico
-      cacheKey = new Request(url.origin + url.pathname + url.search + (url.search ? "&" : "?") + "__kp=" + kp + "&__v=health7729-xiaomi-ranking-v3-20261215", { method: "GET" });
+      cacheKey = new Request(url.origin + url.pathname + url.search + (url.search ? "&" : "?") + "__kp=" + kp + "&__v=cpu-ghz-resumo-v1-20261215", { method: "GET" });
       try {
         const hit = await caches.default.match(cacheKey);
         if (hit && !rl.limited) {
