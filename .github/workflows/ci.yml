@@ -1,0 +1,37 @@
+name: CI - Testes Automatizados
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Node.js 22 Test Suite
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Sintaxe do Worker e do SDK
+        run: |
+          node --check worker.js
+          node --check fichatecnica-pro.js
+
+      # test.js entra no PR #3 (sync consolidado); quando ele mergear,
+      # este passo passa a rodar a suíte real sem mudar o workflow.
+      - name: Executar Testes
+        run: |
+          if [ -f test.js ]; then
+            node test.js
+          else
+            npm test
+          fi
