@@ -5,7 +5,7 @@ catálogo atual) servido por um Cloudflare Worker com dados em KV.
 
 [![JavaScript](https://img.shields.io/badge/JavaScript-ES%20Modules-yellow.svg)](#)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-orange.svg)](#)
-[![License: MIT](https://img.shields.io/badge/License-MIT-purple.svg)](LICENSE)
+[![License: Proprietary](https://img.shields.io/badge/License-Propriet%C3%A1ria-red.svg)](LICENSE)
 
 ## Host oficial
 
@@ -61,4 +61,4 @@ const { total, limit, data } = await r.json();
 
 ## Licença
 
-MIT — ver [LICENSE](LICENSE).
+Proprietária — todos os direitos reservados. Veja [LICENSE](LICENSE). Copyright (c) 2026 clepta2.
