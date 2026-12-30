@@ -1,6 +1,6 @@
 # FichaTecnica Pro — API de fichas técnicas de smartphones
 
-Catálogo de especificações de smartphones (7.707 modelos / 119 marcas no
+Catálogo de especificações de smartphones (7.729 modelos / 119 marcas no
 catálogo atual) servido por um Cloudflare Worker com dados em KV.
 
 [![JavaScript](https://img.shields.io/badge/JavaScript-ES%20Modules-yellow.svg)](#)
