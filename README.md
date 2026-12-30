@@ -9,7 +9,7 @@ catálogo atual) servido por um Cloudflare Worker com dados em KV.
 
 ## Host oficial
 
-`https://fichatecnica-pro-api.fichatecnica-api.workers.dev`
+`https://fichatecnica-pro-api.lukbras847.workers.dev`
 
 ## Acesso
 
@@ -42,11 +42,11 @@ catálogo atual) servido por um Cloudflare Worker com dados em KV.
 Exemplo:
 
 ```bash
-curl "https://fichatecnica-pro-api.fichatecnica-api.workers.dev/api/fichas/busca?q=Galaxy"
+curl "https://fichatecnica-pro-api.lukbras847.workers.dev/api/fichas/busca?q=Galaxy"
 ```
 
 ```javascript
-const r = await fetch("https://fichatecnica-pro-api.fichatecnica-api.workers.dev/api/fichas/busca?q=Galaxy");
+const r = await fetch("https://fichatecnica-pro-api.lukbras847.workers.dev/api/fichas/busca?q=Galaxy");
 const { total, limit, data } = await r.json();
 ```
 
